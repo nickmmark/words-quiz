@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vocab Quiz</title>
+<style>
+  :root { --fg:#111; --bg:#fafafa; --muted:#777; --accent:#2a73ff; --ok:#17a34a; --bad:#d33; --card:#fff; --border:#e6e6e6; }
+  html,body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--fg)}
+  .wrap{max-width:900px;margin:32px auto;padding:0 16px}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;margin-bottom:16px}
+  h1{font-size:20px;margin:0}
+  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .pill{border:1px solid var(--border);background:var(--card);border-radius:999px;padding:6px 12px;font-size:14px}
+  .switch{display:inline-flex;align-items:center;gap:8px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:0 1px 0 rgba(0,0,0,.04);padding:20px}
+  .q{font-size:20px;line-height:1.35;margin:0 0 14px}
+  .meta{color:var(--muted);font-size:14px;margin-bottom:12px}
+  .choices{display:grid;gap:10px}
+  button.choice{all:unset;display:block;border:1px solid var(--border);background:var(--card);padding:12px 14px;border-radius:10px;cursor:pointer}
+  button.choice:hover{border-color:#cfd7ff;background:#f6f8ff}
+  button.choice.correct{border-color:var(--ok);background:#f0fbf4}
+  button.choice.wrong{border-color:var(--bad);background:#fff5f5}
+  .foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:12px;flex-wrap:wrap}
+  .feedback{font-size:18px;font-weight:700}
+  .hide{display:none}
+  .btn{all:unset;cursor:pointer;border:1px solid var(--border);background:var(--card);padding:8px 12px;border-radius:10px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .progress{height:8px;background:#eee;border-radius:999px;overflow:hidden}
+  .bar{height:100%;background:var(--accent);width:0%}
+  details summary{cursor:pointer}
+  textarea{width:100%;min-height:120px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .small{font-size:12px;color:var(--muted)}
+
+  /* Review dialog */
+  dialog{border:none;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:0;max-width:720px;width:min(92vw,720px)}
+  .dlg-head{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--card)}
+  .dlg-body{padding:10px 16px 16px;background:var(--card);max-height:min(70vh,580px);overflow:auto}
+  .list{display:flex;flex-direction:column;gap:10px}
+  .row{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff}
+  .row h4{margin:0 0 6px;font-size:15px}
+  .row p{margin:0;font-size:14px}
+  .row .mine{color:var(--bad)}
+  .row .correct{color:var(--ok)}
+  .row button.jump{margin-top:8px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Vocab Quiz</h1>
+      <div class="controls">
+        <span class="pill" id="scorePill">Score: 0/0 0%</span>
+        <span class="pill">Question <strong id="qnum">0</strong>/<span id="qcount">0</span></span>
+        <label class="pill switch">
+          <input type="checkbox" id="modeToggle" />
+          <span>Definition → Term</span>
+        </label>
+        <button class="btn" id="wrongBtn" title="Review the ones you missed" disabled>Wrong (0)</button>
+        <button class="btn" id="shuffleBtn" title="New order">Shuffle</button>
+        <button class="btn" id="restartBtn">Restart</button>
+      </div>
+    </header>
+
+    <div class="progress" aria-hidden="true"><div class="bar" id="bar"></div></div>
+    <div class="card" id="card">
+      <div class="meta" id="meta"></div>
+      <p class="q" id="question">Loading…</p>
+      <div class="choices" id="choices"></div>
+      <div class="foot">
+        <div class="left">
+          <div id="feedback" class="feedback hide"></div>
+        </div>
+        <div class="right">
+          <button class="btn" id="prevBtn">Prev</button>
+          <button class="btn primary" id="nextBtn">Next</button>
+        </div>
+      </div>
+    </div>
+
+    <details style="margin-top:18px">
+      <summary>✏️ Edit / paste your own list (format: <em>Term - definition</em>)</summary>
+      <p class="small">Paste below, one per line, like: <code>Abattoir - a slaughterhouse</code>. Then click “Load list”.</p>
+      <textarea id="editor"></textarea>
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="loadBtn">Load list</button>
+        <button class="btn" id="downloadBtn">Download current as JSON</button>
+      </div>
+    </details>
+  </div>
+
+  <!-- Review wrong answers dialog -->
+  <dialog id="wrongDlg">
+    <div class="dlg-head">
+      <strong>Review: Wrong Answers</strong>
+      <button class="btn" id="closeWrong">Close</button>
+    </div>
+    <div class="dlg-body">
+      <div id="wrongList" class="list"></div>
+    </div>
+  </dialog>
+
+<script>
+const RAW = `
+Abattoir - a slaughterhouse
+Abcederian - rudimentary, elementary
+Accouchement - parturition
+Aesthete - a person who has or affects to have an special appreciation of art or beauty.
+Aestivation - the summer equivalent of hibernation
+Acnestis - the part of the back impossible to scratch
+Adumbrate - to indicate, symbolize, overshadow or present faintly or as an outline
+Affluenza - a psychological affliction affecting wealthy young people causing lack of motivation, and a sense of guilt or isolation
+Aposematism - an anti predator warning signal (brightly colored poison frogs)
+Appurtenances - an accessory or item associated with a particular activity or lifestyle
+Apricity - the warmth of the sun in winter
+Anodyne - inoffensive
+Antanaclasis - the stylistic scheme of repeating a single word or phrase, but with a different meaning: "time flies like an arrow; fruit flies like a banana”
+Antipodean - of or relating to Australia and New Zealand
+Apophenia - the spontaneous perception of connections and meaningfulness of unrelated phenomena
+Aquiline - (of a person's nose) hooked or curved like an eagle's beak
+Argot - a secret language used to prevent outsiders from understanding; literally a language of thieves/vagabonds, though could be specialist patois
+Arete - "full realization of potential or inherent function,” excellence
+Artifice - clever device or expedient especially when used to trick or deceive others
+Aubergine - eggplant color
+Auteur - a filmmaker whose fine control of every detail is such that they are regarded as the film’s author
+Atavistic - related to or characterized by reversion to something ancestral
+Autochthonous - indigenous rather than descended from migrants or colonists
+Averral - an assertion of truth
+Bacchanalia - drunken revelry
+Bete noire - a thing one personally dislikes
+Blandishments - a flattering or pleasing statement or action used to persuade someone to do something.
+Bloviate - to talk at length in an inflated or empty way
+Bray - the loud harsh cry of a donkey or mule
+Bricolage - construction of a work from the diverse range of things that happen to be available
+Bildungsroman - a coming of age story
+Bokeh - the visual quality of out-of-focus regions in the background of a photograph
+Breviloquence - using few words or speaking concisely
+Bromide - a platitude so overused it signals insincerity; from bromide salts as sedatives
+Byzantine - complex, intricate, underhanded, devious
+Canard - an unfounded rumor or story
+Cadenza - a virtuoso solo passage in a concerto, typically near the end
+Calumny - slander
+Callipygian - having well-shaped buttocks
+Caliginous - misty, dim, obscure, dark
+Catathrenia - a parasomnia with expiratory obstruction (unlike obstructive apnea)
+Cavil - to make petty or unnecessary objections
+Cicatrix - the scar of a healed wound
+Contretemps - an unexpected and unfortunate occurrence
+Conurbation - an extended urban area where several cities effectively merge into one
+Cortège - a train of attendants; a retinue
+Coruscating - sparkling; brilliant or striking in content or style
+Cosset - to care for in an overindulgent way
+Colloquy - a formal conversation; a theological discussion
+Crepuscular - pertaining to twilight
+Chiaroscuro - rendering of light and shade in painting
+Cri de coeur - a passionate appeal, complaint, or protest
+Curtilage - the area of land immediately adjacent to a house
+Cupidity - greed for money or possessions
+Coquecigrue - an imaginary creature embodying absolute absurdity
+Chrestomathy - a selection of passages to help learners acquire a language
+Damascene - relating to St. Paul’s conversion on the road to Damascus; a sudden transformative change
+Desultory - lacking plan, direction, or purpose
+Demiurge - an artisan-like figure responsible for fashioning and maintaining the physical universe
+Denouement - the final part of a narrative in which the plot is resolved
+Deipnosophist - a person skilled in table talk
+Desideratum - something needed or wanted
+Dissimulation - concealment of one’s thoughts or feelings; pretense
+Doxology - a liturgical formula of praise to God
+Efflorescence - a state of flowering; also precipitation of salts
+Ekphrastic - detailed description of a work of art as a literary device
+Elegiac - having a mournful quality (esp. of art)
+Elide - to omit a sound or syllable in speech
+Encomium - a speech or piece of writing that praises highly
+Elan - energy, style, and enthusiasm
+Ennui - listlessness and dissatisfaction from lack of activity
+Enantiodromia - an excess of one tendency leading to its opposite
+Eristics - the art of arguing from one side and then the other
+Ersatz - a substitute, usually of inferior quality
+Erstwhile - former; previous
+Eschatology - the study of last things (end of an individual or of humanity)
+Eudaemonia - flourishing; the state of “good spirit”
+Execrate - to feel or express great loathing for
+Extirpation - to root out and destroy completely
+Exegesis - critical interpretation of a text, especially scripture
+Expatiate - to explain or write at length
+Farrago - a confused mixture
+Fingerspitzengefühl - intuitive tactical sensitivity; “fingertips feeling”
+Fissiparous - tending to split into parts or groups
+Fractious - easily irritated; bad-tempered
+Forme fruste - an atypical or attenuated manifestation of a disease/syndrome
+Floccinaucinihilipilification - the act of calling something worthless
+Fluctisonant - sounding like waves
+Gloaming - twilight or dusk
+Glossolalia - speaking in tongues (often religious)
+Grandiloquent - pompous, intended to impress
+Haecceity - the “thisness” that individuates a thing
+Hagiography - adulatory writing about someone (orig. saints’ lives)
+Halcyon - denoting a past period of idyllic peace
+Heuristic - enabling discovery or learning by oneself
+Iconoclast - one who attacks cherished beliefs or institutions
+Imprecation - a spoken curse
+Imprimatur - an official approval or guarantee of standard
+Incipient - beginning to happen; in an early stage
+Ineluctable - inescapable; unable to be resisted
+Infelicity - something inappropriate (esp. a remark)
+Ingénue - an innocent/unsophisticated young woman; a role
+Inchoate - just begun; not fully formed
+Insouciance - casual lack of concern; indifference
+Instantiate - to represent by an instance
+Internecine - mutually destructive within a group
+Inimical - harmful; unfriendly; obstructive
+Intimation - a subtle hint; indication
+Irredentism - advocacy for restoring lost territories to a country
+Ipsedixitism - dogmatic assertion without proof
+Jeremiad - a long, mournful complaint or lament
+Jejune - naive, simplistic, and superficial
+Keraunoparalysis - transient limb weakness after lightning strike
+Lambent - softly radiant, flickering like candlelight
+Lethologica - the tip-of-the-tongue inability to recall a word
+Leitmotif - a recurring musical theme linked to a person/idea
+Legerdemain - deception; sleight of hand; trickery
+Limerence - a state of intense infatuation
+Lucubration - overwrought or pedantic writing
+Malapropism - comic confusion of similar-sounding words
+Manichaean - characterized by stark dualism
+Mellifluous - sweet or musical; pleasant to hear
+Meretricious - showily attractive but without real value
+Magniloquence - high-flown, grandiose language
+Mélange - a mixture or medley
+Melioristic - believing the world can be improved by effort
+Metonymy - substituting a closely associated thing for the thing itself (“boots on the ground”)
+Metalepsis - referring to something via a remote association (“I’ve got to catch the worm”)
+Metathesis - transposition of sounds in a word
+Milquetoast - a timid or submissive person
+Minatory - threatening
+Mise en abyme - an image containing a smaller version of itself (mirror-in-mirror)
+Mondegreen - a misheard phrase giving new meaning
+Mot juste - the perfectly appropriate word
+Naif - a naive person
+Nostrum - an ineffective remedy hawked by a quack
+Noblesse oblige - the idea that the privileged must act nobly
+Nombrilism - navel-gazing; excessive self-absorption
+Obdormition - limb “falling asleep” from pressure
+Oblomovian - apathetic and lazy (after Goncharov’s Oblomov)
+Obscurantism - deliberately preventing knowledge from spreading
+Obloquy - strong public criticism or verbal abuse
+Oneiric - relating to dreams
+Opprobrium - harsh criticism or public disgrace
+Oeuvre - the collected works of an artist or writer
+Oleaginous - oily; fawningly obsequious
+Otiose - serving no practical purpose
+Outré - startlingly unusual
+Opsimath - someone who begins learning late in life
+Palimpsest - a reused manuscript with traces of earlier text
+Paean - a song of praise or triumph
+Pablum - bland, insipid intellectual fare
+Paraprosdokian - a sentence with an unexpected ending (often comic)
+Panglossian - naively or stubbornly optimistic
+Panegyric - a speech or work praising someone
+Penurious - extremely poor
+Paralepsis - bringing something up while saying you won’t
+Parvenu - one who’s newly wealthy/influential of obscure origin
+Pelagic - of the open ocean near the surface
+Peregrinations - wanderings; journeys
+Petrichor - the smell after rain
+Puerile - childish; silly
+Perfervid - intensely passionate
+Peripeteia - a sudden reversal of circumstances
+Philopatric - tending to stay in/return to a home area
+Phlogiston - a once-supposed substance causing combustion
+Pleonasm - using more words than necessary
+Prestidigitation - sleight of hand; stage magic
+Punctilious - meticulously attentive to detail and correctness
+Pulchritudinous - beautiful
+Pogonotomy - shaving
+Propaedeutic - introductory, preparatory instruction
+Propound - to put forward (an idea)
+Perspicuous - clearly expressed and easy to understand
+Précis - a concise summary of a text/speech
+Propinquity - nearness
+Prolixity - tedious wordiness
+Quotidian - occurring daily; everyday
+Quincunx - five points like die-face four corners plus center
+Rapacity - aggressive greed
+Recrudescence - breaking out again; recurrence
+Remonstrance - a forceful, reproachful protest
+Reebusacassafram - a nonsense filler word like “blah blah blah”
+Réseau - a reference grid/pattern on a photograph
+Rhotacism - excessive or idiosyncratic use of the letter “R”
+Risible - provoking laughter
+Rusticate - to go live in the country
+Rupicolous - living among rocks
+Sagacity - shrewdness; keen judgment
+Samizdat - clandestinely copied/handed-around literature
+Sangfroid - cool composure under pressure
+Sere - dry and withered (esp. vegetation)
+Seigniorage - value of money minus cost to produce it
+Scabrous - indecent/salacious; literally scaly/rough
+Scansion - the rhythmic pattern of verse
+Scofflaw - one who flouts the law
+Schwerpunkt - main focus; center of mass
+Sinecure - a paid post requiring little or no work
+Solipsism - the view that only the mind’s contents are knowable
+Sobriquet - a nickname; appellation
+Soupçon - a tiny amount; a dash
+Schadenfreude - pleasure at another’s misfortune
+Skeuomorph - a design that keeps obsolete features for familiarity
+Shambolic - chaotic; disorganized; mismanaged
+Singleton - a single global agent to solve all issues
+Stygian - extremely dark; gloomy
+Sybarite - one devoted to self-indulgent luxury
+Syncretic - blending elements of different religions
+Syllogism - deductive form with two premises and a conclusion
+Svengali - one who exercises mesmeric, manipulative control
+Synecdoche - using a part to represent the whole
+Syzygy - three bodies aligned
+Tintinnabulation - a ringing or tinkling sound
+Toponym - using a place name to stand for a whole entity
+Tautology - self-reinforcing statements assumed true by premise
+Temblor - an earthquake
+Tendentious - promoting a particular (often controversial) view
+Thanatology - the study of death and related practices
+Thaumaturgic - miracle-working; magical
+Truculent - eager to fight or argue; aggressively defiant
+Trompe-l'œil - “fool the eye”; optical illusion
+Teuthology - the study of cephalopods
+Ultracrepidarian - opining beyond one’s expertise
+Velleity - a weak wish that doesn’t lead to action
+Verisimilitude - the appearance of being real or true
+Victuals - food or provisions (pronounced “vittles”)
+Vituperative - bitterly abusive
+Vitiate - to spoil or invalidate (esp. legally)
+Volte-face - a complete about-face reversal
+Waldeinsamkeit - “forest solitude”: a peaceful, reflective loneliness
+Zelig - a chameleon-like person who blends into many milieus
+`.trim();
+
+function parseList(str){
+  return str.split(/\r?\n/).map(line=>{
+    const m = line.split(/\s*-\s*/);
+    if(m.length<2) return null;
+    const term = m.shift().trim();
+    const def = m.join(' - ').trim();
+    return term && def ? {term, def} : null;
+  }).filter(Boolean);
+}
+
+let DATA = parseList(RAW);
+
+// UI refs
+const qEl = document.getElementById('question');
+const metaEl = document.getElementById('meta');
+const choicesEl = document.getElementById('choices');
+const feedbackEl = document.getElementById('feedback');
+const qnumEl = document.getElementById('qnum');
+const qcountEl = document.getElementById('qcount');
+const barEl = document.getElementById('bar');
+const scorePill = document.getElementById('scorePill');
+
+const prevBtn = document.getElementById('prevBtn');
+const nextBtn = document.getElementById('nextBtn');
+const restartBtn = document.getElementById('restartBtn');
+const shuffleBtn = document.getElementById('shuffleBtn');
+const modeToggle = document.getElementById('modeToggle');
+
+const editor = document.getElementById('editor');
+const loadBtn = document.getElementById('loadBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+
+const wrongBtn = document.getElementById('wrongBtn');
+const wrongDlg = document.getElementById('wrongDlg');
+const wrongList = document.getElementById('wrongList');
+const closeWrong = document.getElementById('closeWrong');
+
+let order = [];
+let idx = 0;
+let score = 0;
+let answered = new Map(); // index -> {correct:boolean, pick:string}
+let forwardMode = true;
+
+function shuffle(a){
+  for(let i=a.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]]=[a[j],a[i]];
+  }
+  return a;
+}
+
+function resetOrder(){
+  order = [...DATA.keys()];
+  shuffle(order);
+  idx = 0;
+  score = 0;
+  answered.clear();
+  updateHeader();
+}
+
+function answeredCount(){ return answered.size; }
+function wrongIndices(){
+  return [...answered.entries()]
+    .filter(([i,res]) => !res.correct)
+    .map(([i]) => i);
+}
+
+function percent(){
+  const a = answeredCount();
+  if(a === 0) return 0;
+  return Math.floor((score / a) * 100);
+}
+
+function updateHeader(){
+  const a = answeredCount();
+  scorePill.textContent = `Score: ${score}/${a} ${percent()}%`;
+  qcountEl.textContent = DATA.length;
+  qnumEl.textContent = Math.min(idx+1, DATA.length);
+  barEl.style.width = `${Math.round((idx)/Math.max(1,DATA.length)*100)}%`;
+
+  const w = wrongIndices().length;
+  wrongBtn.textContent = `Wrong (${w})`;
+  wrongBtn.disabled = w === 0;
+}
+
+function buildChoices(i){
+  const correct = DATA[i];
+  const pool = DATA.map(x => forwardMode ? x.def : x.term);
+  const correctText = forwardMode ? correct.def : correct.term;
+  const wrongs = [];
+  const used = new Set([correctText]);
+  while(wrongs.length < 4){
+    const pick = pool[Math.floor(Math.random()*pool.length)];
+    if(!used.has(pick)){
+      wrongs.push(pick);
+      used.add(pick);
+    }
+  }
+  const options = shuffle([correctText, ...wrongs]);
+  return {options, correctText};
+}
+
+function render(){
+  if(DATA.length===0){ qEl.textContent = 'No items loaded.'; return; }
+  updateHeader();
+  const i = order[idx];
+  const item = DATA[i];
+  const prompt = forwardMode ? item.term : item.def;
+  const {options, correctText} = buildChoices(i);
+
+  metaEl.textContent = forwardMode ? 'Pick the correct definition.' : 'Pick the correct term.';
+  qEl.textContent = prompt;
+
+  choicesEl.innerHTML = '';
+  options.forEach(opt=>{
+    const btn = document.createElement('button');
+    btn.className = 'choice';
+    btn.textContent = opt;
+    btn.onclick = ()=>handlePick(opt, correctText);
+    const was = answered.get(i);
+    if(was){
+      btn.disabled = true;
+      if(opt===correctText) btn.classList.add('correct');
+      if(was.pick===opt && !was.correct) btn.classList.add('wrong');
+    }
+    choicesEl.appendChild(btn);
+  });
+
+  const was = answered.get(i);
+  if(was){
+    feedbackEl.textContent = was.correct ? '✅ Correct!' : '❌ Incorrect. Correct answer shown in green.';
+    feedbackEl.classList.remove('hide');
+  } else {
+    feedbackEl.textContent = '';
+    feedbackEl.classList.add('hide');
+  }
+
+  prevBtn.disabled = (idx===0);
+  nextBtn.textContent = (idx===DATA.length-1) ? 'Finish' : 'Next';
+}
+
+function handlePick(pick, correctText){
+  const i = order[idx];
+  if(answered.has(i)) return;
+  const isCorrect = pick === correctText;
+  answered.set(i, {correct:isCorrect, pick});
+  if(isCorrect) score++;
+
+  document.querySelectorAll('button.choice').forEach(b=>{
+    b.disabled = true;
+    if(b.textContent===correctText) b.classList.add('correct');
+    if(b.textContent===pick && !isCorrect) b.classList.add('wrong');
+  });
+
+  feedbackEl.textContent = isCorrect ? '✅ Correct!' : '❌ Incorrect. Correct answer shown in green.';
+  feedbackEl.classList.remove('hide');
+  updateHeader();
+}
+
+prevBtn.onclick = ()=>{ if(idx>0){ idx--; render(); } };
+nextBtn.onclick = ()=>{
+  if(idx < DATA.length-1){
+    idx++; render();
+  } else {
+    // End screen keeps final score as correct/answered percent
+    qEl.textContent = `Done! Score: ${score}/${answeredCount()} ${percent()}%.`;
+    metaEl.textContent = 'Quiz complete.';
+    choicesEl.innerHTML = '';
+    feedbackEl.textContent = '';
+    feedbackEl.classList.add('hide');
+    prevBtn.disabled = false;
+    nextBtn.disabled = true;
+    updateHeader();
+  }
+};
+
+restartBtn.onclick = ()=>{ resetOrder(); render(); };
+shuffleBtn.onclick = ()=>{ resetOrder(); render(); };
+
+modeToggle.onchange = ()=>{
+  forwardMode = !forwardMode;
+  score = 0;
+  answered.clear();
+  render();
+};
+
+// Wrong review dialog
+wrongBtn.onclick = ()=>{
+  buildWrongList();
+  if(typeof wrongDlg.showModal === 'function'){ wrongDlg.showModal(); }
+  else { wrongDlg.setAttribute('open','open'); } // fallback
+};
+closeWrong.onclick = ()=> wrongDlg.close();
+function buildWrongList(){
+  wrongList.innerHTML = '';
+  const wrongs = wrongIndices();
+  if(wrongs.length === 0){
+    wrongList.innerHTML = '<p class="small">Nothing to review—nice!</p>';
+    return;
+  }
+  wrongs.forEach(i=>{
+    const item = DATA[i];
+    const res = answered.get(i);
+    const correctText = forwardMode ? item.def : item.term;
+    const prompt = forwardMode ? item.term : item.def;
+    const li = document.createElement('div');
+    li.className = 'row';
+    li.innerHTML = `
+      <h4>${prompt}</h4>
+      <p class="mine">Your answer: ${res.pick}</p>
+      <p class="correct">Correct: ${correctText}</p>
+    `;
+    const jump = document.createElement('button');
+    jump.className = 'btn jump';
+    jump.textContent = 'Jump to this question';
+    jump.onclick = ()=>{
+      const pos = order.indexOf(i);
+      if(pos !== -1){ idx = pos; render(); wrongDlg.close(); }
+    };
+    li.appendChild(jump);
+    wrongList.appendChild(li);
+  });
+}
+
+// Editor / import-export
+editor.value = RAW;
+loadBtn.onclick = ()=>{
+  const parsed = parseList(editor.value);
+  if(parsed.length===0){ alert('Could not parse any “Term - definition” lines.'); return; }
+  DATA = parsed;
+  resetOrder(); render();
+};
+downloadBtn.onclick = ()=>{
+  const blob = new Blob([JSON.stringify(DATA,null,2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'vocab.json';
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+// init
+resetOrder(); render();
+</script>
+</body>
+</html>
+
